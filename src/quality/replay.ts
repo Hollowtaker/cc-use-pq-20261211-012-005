@@ -37,14 +37,17 @@ function singleton<T extends Payload>(rows: Item<T>[]): Item<T> | undefined {
 }
 
 export function replay(number: number, rows: Item[]): Batch {
-  const result: Batch = { number, steps: [], observed: [], checks: select(rows, "check"), problems: [], amount: 0 };
-  const recipe = singleton(select(rows, "recipe"));
+  // Only entries from a sealed capsule are evidence. Unsealed fragments stay
+  // searchable but must never add, remove, or block a completed stage.
+  const sealed = rows.filter(row => row.closedCapsule);
+  const result: Batch = { number, steps: [], observed: [], checks: select(sealed, "check"), problems: [], amount: 0 };
+  const recipe = singleton(select(sealed, "recipe"));
   if (!recipe) {
     result.problems.push("missing or conflicting closed recipe");
     return result;
   }
   result.recipe = recipe;
-  const stepGroups = groups(select(rows, "step"), row => row.value.sequence);
+  const stepGroups = groups(select(sealed, "step"), row => row.value.sequence);
   let previousFinish = 0;
   let expectedSequence = 1;
   for (const sequence of [...stepGroups.keys()].sort((a, b) => a - b)) {
@@ -53,7 +56,7 @@ export function replay(number: number, rows: Item[]): Batch {
     const sources = group.map(row => row.from);
     let status: Batch["observed"][number]["status"];
     if (!choice) {
-      status = group.some(row => row.closedCapsule) ? "conflict" : "incomplete";
+      status = "conflict";
     } else if (sequence !== expectedSequence || choice.value.start < previousFinish) {
       status = "out-of-order";
     } else if (choice.value.phase !== recipe.value.phases[(sequence - 1) % recipe.value.phases.length]) {
@@ -71,7 +74,7 @@ export function replay(number: number, rows: Item[]): Batch {
   if (!result.steps.length || result.steps.length % recipe.value.phases.length !== 0) {
     result.problems.push("recipe sequence incomplete");
   }
-  const close = singleton(select(rows, "close"));
+  const close = singleton(select(sealed, "close"));
   if (!close) {
     result.problems.push("missing or conflicting closed declaration");
   } else {

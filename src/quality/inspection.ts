@@ -21,6 +21,7 @@ export function evaluate(batch: Batch): Decision {
   const checks: Item<Check>[] = batch.checks.filter(item => item.closedCapsule);
   const covered = new Set<number>();
   const selected: Locator[] = [];
+  const seen = new Set<string>();
   const last = batch.steps.at(-1)!.step.sequence;
   for (const check of checks) {
     const { first, last: end, measured, result: mark } = check.value;
@@ -32,8 +33,18 @@ export function evaluate(batch: Batch): Decision {
       result.reasons.push("inspection did not clear " + first + "–" + end);
       continue;
     }
-    for (let n = first; n <= end; n++) covered.add(n);
+    // Keep only originals that actually move the decision: a copy that repeats
+    // already covered stages and does not raise the measured maximum is not
+    // part of the release basis.
+    let affecting = measured > (result.measuredMaximum ?? 0);
+    for (let n = first; n <= end; n++) {
+      if (!covered.has(n)) affecting = true;
+      covered.add(n);
+    }
     result.measuredMaximum = Math.max(result.measuredMaximum ?? 0, measured);
+    const key = check.from.label + ":" + check.from.offset;
+    if (!affecting || seen.has(key)) continue;
+    seen.add(key);
     selected.push(check.from);
   }
   result.covered = [...covered].sort((a, b) => a - b);

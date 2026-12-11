@@ -18,6 +18,8 @@ export interface Lookup {
   failures: Missing[];
 }
 
+const lookupLimit = 32 * 1024;
+
 export function sourceLookup(input: Capsule[], witness: Witness, filter?: string): Lookup {
   const result: Lookup = { batch: witness.facts.batch, found: [], failures: [] };
   const available = new Map(input.map(x => [x.label, x.bytes]));
@@ -25,8 +27,12 @@ export function sourceLookup(input: Capsule[], witness: Witness, filter?: string
   const expected = new Map(witness.facts.sources.map(row => [row.label, row.digest]));
   const maps = new Map<string, ReturnType<typeof index> | null>();
   const positions = new Map<string, Map<number, ReturnType<typeof index>["entries"][number]>>();
+  const cited = new Set<string>();
   for (const ref of witness.facts.evidence) {
     if (filter !== undefined && ref.slot !== filter) continue;
+    const key = ref.label + ":" + ref.offset;
+    if (cited.has(key)) continue;
+    cited.add(key);
     const bytes = available.get(ref.label);
     if (!bytes) {
       result.failures.push({ position: ref, reason: "missing" });
@@ -63,6 +69,9 @@ export function sourceLookup(input: Capsule[], witness: Witness, filter?: string
     } catch {
       result.failures.push({ position: ref, reason: "corrupt" });
     }
+  }
+  if (Buffer.byteLength(JSON.stringify(result)) > lookupLimit) {
+    throw new Error("original lookup exceeds 32 KiB budget");
   }
   return result;
 }

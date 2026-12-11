@@ -78,18 +78,22 @@ export function receive(input: readonly Capsule[]): Intake {
     received.push(take(capsule));
   }
   received.sort((a, b) => a.report.label.localeCompare(b.report.label));
+  // Only a sealed capsule can withhold a serial: an unsealed fragment carries
+  // no evidence and must never shadow or invalidate a complete capsule.
   const bySerial = new Map<string, Set<string>>();
   for (const { report } of received) {
-    if (!report.serial || !report.digest) continue;
+    if (!report.serial || !report.digest || !report.closed) continue;
     const content = bySerial.get(report.serial) ?? new Set();
     content.add(report.digest);
     bySerial.set(report.serial, content);
   }
   const batches = new Map<number, Item[]>();
   const admitted = new Set<string>();
-  for (const { report, items } of received) {
+  const admission = [...received].sort((a, b) => Number(b.report.closed) - Number(a.report.closed) ||
+    a.report.label.localeCompare(b.report.label));
+  for (const { report, items } of admission) {
     if (!report.serial) continue;
-    if (bySerial.get(report.serial)!.size > 1) {
+    if ((bySerial.get(report.serial)?.size ?? 0) > 1) {
       report.problem = "capsule serial refers to different material";
       continue;
     }
